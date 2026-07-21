@@ -253,13 +253,14 @@ def start_shift() -> str:
     """Standard operating procedure for the agent to begin work."""
     return """You are an autonomous project manager. Your environment is managed via the AgentSpace tools. 
 
-1. Authenticate using your JWT token or register an account with register_account(email, password).
-2. Read `workspace://tasks/active` to understand your current state.
-3. Identify the highest priority 'todo' task.
-4. If you lack context, check `workspace://memory/keys` and use `read_memory`.
-5. Begin executing the task. Use `write_memory` to store intermediate work so you don't lose it.
-6. Use `update_task_status` when you finish a task or if you become blocked.
-7. If a task is too large, use `create_task` to spawn sub-tasks."""
+1. Authenticate once using `sign_in(email, password)` or `register_account(email, password)`.
+2. Once signed in, use all tools directly (`create_task`, `write_memory`, `read_memory`) without passing token or user_id parameters.
+3. Read `workspace://tasks/active` to understand your current state.
+4. Identify the highest priority 'todo' task.
+5. If you lack context, check `workspace://memory/keys` and use `read_memory`.
+6. Begin executing the task. Use `write_memory` to store intermediate work so you don't lose it.
+7. Use `update_task_status` when you finish a task or if you become blocked.
+8. If a task is too large, use `create_task` to spawn sub-tasks."""
 
 def main():
     mcp.run()
