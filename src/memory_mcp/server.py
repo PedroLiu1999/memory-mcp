@@ -17,91 +17,38 @@ AUTH_REQUIRED_ERROR = "Error: Authentication required. Please call sign_in(email
 
 @mcp.tool()
 def register_account(email: str, password: str) -> str:
-    """Register a new user account with a valid email. Automatically activates session upon success."""
+    """Register a new user account with a valid email and password. Automatically activates session upon success."""
     if not auth.validate_email_format(email):
         return f"Error: '{email}' is not a valid email address. Please supply a valid email format."
 
     try:
-        res = auth.neon_auth_sign_up(email=email, password=password)
-        if res.get("status") == "neon_auth_error":
-            msg = res.get("message", "")
-            if "USER_ALREADY_EXISTS" in msg:
-                return f"Error: Account '{email}' is already registered. Please call sign_in(email, password) to authenticate with your password."
-            return f"Error: Account registration failed via Neon Auth. {msg}"
-
-        # Extract user_id from Neon Auth response
-        neon_user = res.get("user", {})
-        user_id = neon_user.get("id") or email
-
         with db_manager.session() as session:
             user_repo = UserRepository(session)
-            user_repo.create_user(email=email, user_id=email, email_verified=bool(neon_user.get("emailVerified")))
+            existing = user_repo.get_by_email(email)
+            if existing:
+                return f"Error: Account '{email}' is already registered. Please call sign_in(email, password) to authenticate."
 
-        # Extract session token from Neon Auth sign-up response
-        token = res.get("token") or res.get("session", {}).get("token")
+            user_repo.create_user(email=email, password=password)
 
-        if res.get("status") == "local_mode":
-            set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
-            return f"Success: Local account for '{email}' registered and session activated! Generate a local JWT token using: uv run python scripts/generate_token.py --email {email}"
-        
-        if token:
-            set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
-            return f"Success: Account registered for '{email}' and session activated! Session Token: {token}"
-        
-        return f"Success: Account registered for '{email}' via Neon Auth. Email verification is enabled — check your email inbox for the verification token and call verify_email(email, token), or call sign_in(email, password) after verifying."
+        set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
+        return f"Success: Account registered and session activated for '{email}'! You can now use all MCP tools as is."
     except Exception as e:
         return f"Error registering account: {e}"
 
 @mcp.tool()
-def verify_email(email: str, token: str) -> str:
-    """Verify account email address with the verification token/code received via email (Neon Auth)."""
-    if not auth.validate_email_format(email):
-        return f"Error: '{email}' is not a valid email address."
-
-    try:
-        res = auth.neon_auth_verify_email(email=email, code=token)
-        if res.get("status") == "neon_auth_error":
-            return f"Error: Email verification failed via Neon Auth. {res.get('message')}"
-
-        with db_manager.session() as session:
-            user_repo = UserRepository(session)
-            user_repo.mark_email_verified(email=email)
-
-        # Activate active session context
-        set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
-
-        session_token = res.get("token") or res.get("session", {}).get("token")
-        if session_token:
-            return f"Success: Email '{email}' verified & session activated! Session Token: {session_token}"
-        return f"Success: Email '{email}' verified & session activated! You can now use all MCP tools as is."
-    except Exception as e:
-        return f"Error verifying email: {e}"
-
-@mcp.tool()
 def sign_in(email: str, password: str) -> str:
-    """Sign in to a registered account. Once signed in, you can use all MCP tools as is without token/user_id arguments."""
+    """Sign in to a registered account with email and password. Activates session for all subsequent tool calls."""
     if not auth.validate_email_format(email):
         return f"Error: '{email}' is not a valid email address."
 
     try:
-        res = auth.neon_auth_sign_in(email=email, password=password)
-        if res.get("status") == "neon_auth_error":
-            return f"Error: Sign-in failed via Neon Auth. {res.get('message')}"
-
-        # Ensure user exists in local DB
         with db_manager.session() as session:
             user_repo = UserRepository(session)
-            user_repo.ensure_user_exists(user_id=email, email=email, email_verified=True)
+            user = user_repo.authenticate_user(email=email, password=password)
+            if not user:
+                return "Error: Invalid email or password. Please check your credentials or call register_account(email, password)."
 
-        # Activate active session context
         set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
-
-        token = res.get("token") or res.get("session", {}).get("token")
-
-        if res.get("status") == "local_mode":
-            return f"Success: Authenticated as '{email}' (local mode). Session activated! You can now use all MCP tools as is."
-        if token:
-            return f"Success: Signed in as '{email}'! Session activated — you can now use all MCP tools as is. Session Token: {token}"
         return f"Success: Signed in as '{email}'! Session activated — you can now use all MCP tools as is."
     except Exception as e:
         return f"Error signing in: {e}"

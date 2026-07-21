@@ -4,26 +4,38 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .db import UserModel, TaskModel, MemoryModel
 
+from .auth import hash_password, verify_password
+
 class UserRepository:
     """
     Deep User Repository module.
-    Manages user account persistence, email verification status, and user lookups.
+    Manages internal user account persistence, PBKDF2 password hashing, and authentication.
     """
     def __init__(self, session: Session):
         self.session = session
 
-    def create_user(self, email: str, user_id: Optional[str] = None, email_verified: bool = False) -> UserModel:
+    def create_user(self, email: str, password: str, user_id: Optional[str] = None) -> UserModel:
         uid = user_id or email
+        pwd_hash, salt = hash_password(password)
         stmt = select(UserModel).where(UserModel.id == uid)
         user = self.session.scalar(stmt)
         if user:
             user.email = email
-            user.email_verified = email_verified
+            user.password_hash = pwd_hash
+            user.salt = salt
         else:
-            user = UserModel(id=uid, email=email, email_verified=email_verified)
+            user = UserModel(id=uid, email=email, password_hash=pwd_hash, salt=salt)
             self.session.add(user)
         self.session.flush()
         return user
+
+    def authenticate_user(self, email: str, password: str) -> Optional[UserModel]:
+        user = self.get_by_email(email)
+        if not user or not user.password_hash or not user.salt:
+            return None
+        if verify_password(password, user.password_hash, user.salt):
+            return user
+        return None
 
     def get_by_email(self, email: str) -> Optional[UserModel]:
         stmt = select(UserModel).where(UserModel.email == email)
@@ -33,20 +45,14 @@ class UserRepository:
         stmt = select(UserModel).where(UserModel.id == user_id)
         return self.session.scalar(stmt)
 
-    def ensure_user_exists(self, user_id: str, email: Optional[str] = None, email_verified: bool = False) -> UserModel:
-        stmt = select(UserModel).where(UserModel.id == user_id)
+    def ensure_user_exists(self, user_id: str, email: Optional[str] = None, password: Optional[str] = None) -> UserModel:
+        user_email = email or (user_id if "@" in user_id else f"{user_id}@local")
+        stmt = select(UserModel).where((UserModel.id == user_id) | (UserModel.email == user_email))
         user = self.session.scalar(stmt)
         if not user:
-            user_email = email or (user_id if "@" in user_id else f"{user_id}@local")
-            user = UserModel(id=user_id, email=user_email, email_verified=email_verified)
+            pwd_hash, salt = hash_password(password or "default_pass_123")
+            user = UserModel(id=user_id, email=user_email, password_hash=pwd_hash, salt=salt)
             self.session.add(user)
-            self.session.flush()
-        return user
-
-    def mark_email_verified(self, email: str) -> Optional[UserModel]:
-        user = self.get_by_email(email)
-        if user:
-            user.email_verified = True
             self.session.flush()
         return user
 
@@ -64,7 +70,7 @@ class TaskRepository:
         self.user_id = user_id
         # Ensure user account exists in users table
         user_repo = UserRepository(session)
-        user_repo.ensure_user_exists(user_id=self.user_id, email=email, email_verified=True)
+        user_repo.ensure_user_exists(user_id=self.user_id, email=email)
 
     def create_task(self, title: str, description: str, parent_id: Optional[int] = None) -> TaskModel:
         if parent_id is not None:
@@ -131,7 +137,7 @@ class MemoryRepository:
         self.user_id = user_id
         # Ensure user account exists in users table
         user_repo = UserRepository(session)
-        user_repo.ensure_user_exists(user_id=self.user_id, email=email, email_verified=True)
+        user_repo.ensure_user_exists(user_id=self.user_id, email=email)
 
     def write(self, key: str, content: str) -> MemoryModel:
         stmt = select(MemoryModel).where(

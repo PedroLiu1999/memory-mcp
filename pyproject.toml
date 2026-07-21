@@ -1,21 +1,17 @@
 [project]
 name = "memory-mcp"
 version = "0.1.0"
-description = "FastMCP task tracking and agent memory server with Neon Postgres & Auth"
+description = "FastMCP task tracking and agent memory server with internal session authentication & Neon Postgres"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastmcp>=3.4.4",
     "sqlalchemy>=2.0.0",
     "psycopg[binary]>=3.1.0",
-    "pyjwt>=2.8.0",
-    "cryptography>=42.0.0",
-    "requests>=2.31.0",
 ]
 
 [project.scripts]
 memory-mcp = "memory_mcp.server:main"
-generate-token = "scripts.generate_token:main"
 
 [build-system]
 requires = ["hatchling"]

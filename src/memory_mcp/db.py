@@ -42,7 +42,8 @@ class UserModel(Base):
 
     id = Column(String(255), primary_key=True)
     email = Column(String(255), unique=True, nullable=False)
-    email_verified = Column(Boolean, default=False, nullable=False)
+    password_hash = Column(String(255), nullable=True)
+    salt = Column(String(255), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 
 class TaskModel(Base):
@@ -108,6 +109,21 @@ class DatabaseManager:
 
     def init_db(self):
         Base.metadata.create_all(bind=self.engine)
+        try:
+            from sqlalchemy import inspect, text
+            inspector = inspect(self.engine)
+            if "users" in inspector.get_table_names():
+                cols = [c["name"] for c in inspector.get_columns("users")]
+                with self.engine.connect() as conn:
+                    with conn.begin():
+                        if "password_hash" not in cols:
+                            conn.execute(text("ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)"))
+                        if "salt" not in cols:
+                            conn.execute(text("ALTER TABLE users ADD COLUMN salt VARCHAR(255)"))
+                        if "email_verified" in cols:
+                            conn.execute(text("ALTER TABLE users ALTER COLUMN email_verified DROP NOT NULL"))
+        except Exception as e:
+            logger.warning(f"Lightweight column migration notice: {e}")
 
     @contextmanager
     def session(self) -> Generator[Session, None, None]:
