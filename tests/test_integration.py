@@ -163,8 +163,8 @@ def test_account_registration_and_sign_in_tools():
         print("✔ Account Registration & Sign-In Tools Test Passed!")
 
 def test_neon_postgres_connection():
-    if not os.path.exists(".env.local"):
-        print("Skipping Neon Postgres test: .env.local not found")
+    if not os.path.exists(".env"):
+        print("Skipping Neon Postgres test: .env not found")
         return
 
     from memory_mcp.db import load_env_file, DatabaseManager

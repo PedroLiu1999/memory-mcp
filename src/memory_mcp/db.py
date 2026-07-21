@@ -17,21 +17,21 @@ from sqlalchemy import (
 from sqlalchemy.orm import sessionmaker, declarative_base, Session
 
 def load_env_file():
-    """Helper to load .env.local or .env into os.environ if present."""
-    for env_path in [".env.local", ".env"]:
-        if os.path.exists(env_path):
-            with open(env_path, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line or line.startswith("#"):
-                        continue
-                    match = re.match(r"^([^=]+)=(.*)$", line)
-                    if match:
-                        key = match.group(1).strip()
-                        val = match.group(2).strip()
-                        if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
-                            val = val[1:-1]
-                        os.environ.setdefault(key, val)
+    """Helper to load .env into os.environ if present."""
+    env_path = ".env"
+    if os.path.exists(env_path):
+        with open(env_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                match = re.match(r"^([^=]+)=(.*)$", line)
+                if match:
+                    key = match.group(1).strip()
+                    val = match.group(2).strip()
+                    if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
+                        val = val[1:-1]
+                    os.environ.setdefault(key, val)
 
 load_env_file()
 
