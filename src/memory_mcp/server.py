@@ -168,12 +168,10 @@ def create_task(
     title: str,
     description: str,
     parent_id: Optional[int] = None,
-    user_id: Optional[str] = None,
-    token: Optional[str] = None,
     ctx: Context = None
 ) -> str:
     """Create a new task to track work. Requires authentication."""
-    sec = SecurityContext.from_request(user_id=user_id, token=token, ctx=ctx)
+    sec = SecurityContext.from_request(ctx=ctx)
     if not sec.is_authenticated or not sec.user_id:
         return AUTH_REQUIRED_ERROR
 
@@ -189,12 +187,10 @@ def create_task(
 def update_task_status(
     task_id: int,
     status: str,
-    user_id: Optional[str] = None,
-    token: Optional[str] = None,
     ctx: Context = None
 ) -> str:
     """Update a task's status. Requires authentication. Valid statuses: 'todo', 'in_progress', 'blocked', 'done'."""
-    sec = SecurityContext.from_request(user_id=user_id, token=token, ctx=ctx)
+    sec = SecurityContext.from_request(ctx=ctx)
     if not sec.is_authenticated or not sec.user_id:
         return AUTH_REQUIRED_ERROR
 
@@ -210,12 +206,10 @@ def update_task_status(
 def write_memory(
     key: str,
     content: str,
-    user_id: Optional[str] = None,
-    token: Optional[str] = None,
     ctx: Context = None
 ) -> str:
     """Store research, notes, or intermediate data. Requires authentication."""
-    sec = SecurityContext.from_request(user_id=user_id, token=token, ctx=ctx)
+    sec = SecurityContext.from_request(ctx=ctx)
     if not sec.is_authenticated or not sec.user_id:
         return AUTH_REQUIRED_ERROR
 
@@ -230,12 +224,10 @@ def write_memory(
 @mcp.tool()
 def read_memory(
     key: str,
-    user_id: Optional[str] = None,
-    token: Optional[str] = None,
     ctx: Context = None
 ) -> str:
     """Retrieve stored context or notes by key for the user. Requires authentication."""
-    sec = SecurityContext.from_request(user_id=user_id, token=token, ctx=ctx)
+    sec = SecurityContext.from_request(ctx=ctx)
     if not sec.is_authenticated or not sec.user_id:
         return AUTH_REQUIRED_ERROR
 

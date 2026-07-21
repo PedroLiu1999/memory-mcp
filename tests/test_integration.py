@@ -138,11 +138,12 @@ def test_account_registration_and_auth_tools():
         invalid_res = server.register_account(email="invalid-email-format", password="Pass")
         assert "Error: 'invalid-email-format' is not a valid email address" in invalid_res
 
-        # Generate local token for test_email
+        # Generate local token for test_email and set active context
         token_agent1 = create_local_token(test_email, email=test_email)
+        SecurityContext.from_request(token=token_agent1)
 
-        # Create task authenticated with token
-        create_res = server.create_task(title="Authenticated Task", description="Secured work", token=token_agent1)
+        # Create task authenticated via active session
+        create_res = server.create_task(title="Authenticated Task", description="Secured work")
         assert "Success: Created task 'Authenticated Task'" in create_res
 
         print("✔ Account Registration & Verification Tools Test Passed!")
@@ -164,11 +165,12 @@ def test_neon_postgres_connection():
     server.db_manager = pg_db
 
     token_test = create_local_token("test_neon_user", email="neon_user@example.com")
+    SecurityContext.from_request(token=token_test)
 
-    mem_res = server.write_memory(key="neon_strict_test", content="Neon strict auth test", token=token_test)
+    mem_res = server.write_memory(key="neon_strict_test", content="Neon strict auth test")
     assert "Success" in mem_res
 
-    read_res = server.read_memory(key="neon_strict_test", token=token_test)
+    read_res = server.read_memory(key="neon_strict_test")
     assert read_res == "Neon strict auth test"
 
     print("✔ Neon Postgres Strict Auth Execution Test Passed!")
