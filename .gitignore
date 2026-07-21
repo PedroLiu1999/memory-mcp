@@ -16,7 +16,7 @@ wheels/
 
 # Environment variables
 .env
-.env.*
+.env.local
 .neon
 
 # Agent
