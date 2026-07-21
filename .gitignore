@@ -15,8 +15,8 @@ wheels/
 *.db
 
 # Environment variables
-.env
-.env.local
+.env.*
+!.env.example
 .neon
 
 # Agent
