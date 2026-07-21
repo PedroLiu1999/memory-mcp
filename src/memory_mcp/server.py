@@ -11,7 +11,7 @@ from . import auth
 mcp = FastMCP("memory-mcp")
 db_manager.init_db()
 
-AUTH_REQUIRED_ERROR = "Error: Authentication required. Please supply a valid JWT token."
+AUTH_REQUIRED_ERROR = "Error: Authentication required. Please call sign_in(email, password) or register_account(email, password) to activate your session."
 
 # --- MCP Auth Tools (Account Registration & Sign-In) ---
 
