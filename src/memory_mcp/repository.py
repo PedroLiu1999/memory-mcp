@@ -2,9 +2,8 @@ import datetime
 from typing import Optional, List
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from .db import UserModel, TaskModel, MemoryModel
-
-from .auth import hash_password, verify_password
+from memory_mcp.db import UserModel, TaskModel, MemoryModel
+from memory_mcp.auth import hash_password, verify_password
 
 class UserRepository:
     """

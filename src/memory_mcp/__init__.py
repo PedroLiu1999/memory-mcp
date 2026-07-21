@@ -2,9 +2,9 @@
 memory-mcp package
 """
 
-from .db import db_manager, DatabaseManager
-from .security import SecurityContext
-from .repository import TaskRepository, MemoryRepository
+from memory_mcp.db import db_manager, DatabaseManager
+from memory_mcp.security import SecurityContext
+from memory_mcp.repository import TaskRepository, MemoryRepository
 
 __all__ = [
     "db_manager",

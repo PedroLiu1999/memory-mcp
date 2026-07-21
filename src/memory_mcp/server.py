@@ -2,10 +2,10 @@ import json
 import datetime
 from typing import Optional
 from fastmcp import FastMCP, Context
-from .db import db_manager
-from .security import SecurityContext, set_active_context, get_active_context
-from .repository import TaskRepository, MemoryRepository, UserRepository
-from . import auth
+from memory_mcp.db import db_manager
+from memory_mcp.security import SecurityContext, set_active_context, get_active_context
+from memory_mcp.repository import TaskRepository, MemoryRepository, UserRepository
+from memory_mcp import auth
 
 # Initialize FastMCP server & DB schema
 mcp = FastMCP("memory-mcp")
