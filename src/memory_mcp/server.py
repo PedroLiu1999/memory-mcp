@@ -26,12 +26,7 @@ def register_account(email: str, password: str) -> str:
         if res.get("status") == "neon_auth_error":
             msg = res.get("message", "")
             if "USER_ALREADY_EXISTS" in msg:
-                with db_manager.session() as session:
-                    user_repo = UserRepository(session)
-                    user_repo.ensure_user_exists(user_id=email, email=email, email_verified=True)
-                # Activate session for existing user
-                set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
-                return f"Notice: Account '{email}' is registered. Session activated! You can now use all MCP tools as is."
+                return f"Error: Account '{email}' is already registered. Please call sign_in(email, password) to authenticate with your password."
             return f"Error: Account registration failed via Neon Auth. {msg}"
 
         # Extract user_id from Neon Auth response
