@@ -24,7 +24,13 @@ def register_account(email: str, password: str) -> str:
     try:
         res = auth.neon_auth_sign_up(email=email, password=password)
         if res.get("status") == "neon_auth_error":
-            return f"Error: Account registration failed via Neon Auth. {res.get('message')}"
+            msg = res.get("message", "")
+            if "USER_ALREADY_EXISTS" in msg:
+                with db_manager.session() as session:
+                    user_repo = UserRepository(session)
+                    user_repo.ensure_user_exists(user_id=email, email=email, email_verified=True)
+                return f"Notice: Account '{email}' is already registered in Neon Auth. Please call sign_in(email, password) to obtain your session token."
+            return f"Error: Account registration failed via Neon Auth. {msg}"
 
         with db_manager.session() as session:
             user_repo = UserRepository(session)
