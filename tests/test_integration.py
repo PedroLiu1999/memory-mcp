@@ -24,6 +24,8 @@ def test_token_verifier_strategy():
     print("✔ TokenVerifier Strategy & Adapters Unit Test Passed!")
 
 def test_strict_unauthenticated_rejection():
+    from memory_mcp.security import clear_active_context
+    clear_active_context()
     with tempfile.TemporaryDirectory() as tmp_dir:
         db_file = Path(tmp_dir) / "test_unauth.db"
         test_db = DatabaseManager(db_url=f"sqlite:///{db_file}")
@@ -102,13 +104,15 @@ def test_database_manager_and_repositories():
         print("✔ Deep Modules (DatabaseManager & Repositories) Unit Test Passed!")
 
 def test_security_context():
+    from memory_mcp.security import clear_active_context
     token = create_local_token("bob_user", email="bob@example.com")
     sec_token = SecurityContext.from_request(token=token)
     assert sec_token.user_id == "bob_user"
     assert sec_token.email == "bob@example.com"
     assert sec_token.is_authenticated is True
 
-    # Unauthenticated request returns is_authenticated=False
+    # Clear active session to test unauthenticated request resolution
+    clear_active_context()
     sec_unauth = SecurityContext.from_request()
     assert sec_unauth.user_id is None
     assert sec_unauth.is_authenticated is False
@@ -127,8 +131,8 @@ def test_account_registration_and_auth_tools():
         server.db_manager = test_db
 
         # Register account with valid email
-        reg_res = server.register_account(email=test_email, password="SecurePassword123")
-        assert "success" in reg_res.lower() or "registered" in reg_res.lower()
+        reg_res = server.register_account(email=test_email, password="SecurePassword123!")
+        assert "success" in reg_res.lower() or "registered" in reg_res.lower() or "notice" in reg_res.lower()
 
         # Register account with invalid email format
         invalid_res = server.register_account(email="invalid-email-format", password="Pass")

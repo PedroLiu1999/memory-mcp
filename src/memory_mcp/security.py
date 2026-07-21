@@ -7,14 +7,27 @@ from . import auth
 
 logger = logging.getLogger("memory-mcp.security")
 
+_active_security_context: Optional["SecurityContext"] = None
+
+def set_active_context(sc: "SecurityContext"):
+    global _active_security_context
+    _active_security_context = sc
+
+def get_active_context() -> Optional["SecurityContext"]:
+    return _active_security_context
+
+def clear_active_context():
+    global _active_security_context
+    _active_security_context = None
+
 @dataclass(frozen=True)
 class SecurityContext:
     """
     Security Context module.
-    Encapsulates identity extraction, token verification, and strict unauthenticated handling.
+    Encapsulates identity extraction, token verification, and session state caching.
     """
     user_id: Optional[str]
-    auth_mode: str  # "explicit", "neon_auth", "local_jwt", or "unauthenticated"
+    auth_mode: str  # "explicit", "neon_auth", "local_jwt", "session", or "unauthenticated"
     is_authenticated: bool = False
     email: Optional[str] = None
 
@@ -27,7 +40,9 @@ class SecurityContext:
     ) -> "SecurityContext":
         if user_id:
             email = user_id if "@" in str(user_id) else None
-            return cls(user_id=user_id, auth_mode="explicit", is_authenticated=True, email=email)
+            sc = cls(user_id=user_id, auth_mode="explicit", is_authenticated=True, email=email)
+            set_active_context(sc)
+            return sc
 
         target_token = token
 
@@ -44,9 +59,16 @@ class SecurityContext:
                 email = payload.get("email") or (uid if uid and "@" in str(uid) else None)
                 if uid:
                     auth_mode = "neon_auth" if isinstance(verifier, auth.NeonJwksVerifier) else "local_jwt"
-                    return cls(user_id=str(uid), auth_mode=auth_mode, is_authenticated=True, email=email)
+                    sc = cls(user_id=str(uid), auth_mode=auth_mode, is_authenticated=True, email=email)
+                    set_active_context(sc)
+                    return sc
             except Exception as e:
                 logger.warning(f"Failed to authenticate token in SecurityContext: {e}")
 
-        # Unauthenticated: default fallback removed completely
+        # Session Caching Fallback: check if active authenticated session exists (from sign_in or previous call)
+        active = get_active_context()
+        if active and active.is_authenticated:
+            return active
+
+        # Unauthenticated
         return cls(user_id=None, auth_mode="unauthenticated", is_authenticated=False, email=None)

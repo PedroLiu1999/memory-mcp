@@ -3,7 +3,7 @@ import datetime
 from typing import Optional
 from fastmcp import FastMCP, Context
 from .db import db_manager
-from .security import SecurityContext
+from .security import SecurityContext, set_active_context, get_active_context
 from .repository import TaskRepository, MemoryRepository, UserRepository
 from . import auth
 
@@ -17,7 +17,7 @@ AUTH_REQUIRED_ERROR = "Error: Authentication required. Please supply a valid JWT
 
 @mcp.tool()
 def register_account(email: str, password: str) -> str:
-    """Register a new user account with a valid email. Returns a session token on success."""
+    """Register a new user account with a valid email. Automatically activates session upon success."""
     if not auth.validate_email_format(email):
         return f"Error: '{email}' is not a valid email address. Please supply a valid email format."
 
@@ -29,7 +29,9 @@ def register_account(email: str, password: str) -> str:
                 with db_manager.session() as session:
                     user_repo = UserRepository(session)
                     user_repo.ensure_user_exists(user_id=email, email=email, email_verified=True)
-                return f"Notice: Account '{email}' is already registered. Please call sign_in(email, password) to obtain your session token."
+                # Activate session for existing user
+                set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
+                return f"Notice: Account '{email}' is registered. Session activated! You can now use all MCP tools as is."
             return f"Error: Account registration failed via Neon Auth. {msg}"
 
         # Extract user_id from Neon Auth response
@@ -40,14 +42,17 @@ def register_account(email: str, password: str) -> str:
             user_repo = UserRepository(session)
             user_repo.create_user(email=email, user_id=email, email_verified=bool(neon_user.get("emailVerified")))
 
+        # Activate active session context
+        set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
+
         # Extract session token from Neon Auth sign-up response
         token = res.get("token") or res.get("session", {}).get("token")
 
         if res.get("status") == "local_mode":
-            return f"Success: Local account for '{email}' registered. Generate a local JWT token using: uv run python scripts/generate_token.py --email {email}"
+            return f"Success: Local account for '{email}' registered and session activated! You can now use all MCP tools as is."
         if token:
-            return f"Success: Account registered for '{email}' via Neon Auth. Session Token: {token}"
-        return f"Success: Account registered for '{email}' via Neon Auth. Email verification is enabled — check your email inbox for the verification token and call verify_email(email, token)."
+            return f"Success: Account registered for '{email}' and session activated! You can now use all MCP tools as is. Session Token: {token}"
+        return f"Success: Account registered for '{email}'. Email verification is enabled — check your email inbox for the verification token and call verify_email(email, token)."
     except Exception as e:
         return f"Error registering account: {e}"
 
@@ -66,16 +71,19 @@ def verify_email(email: str, token: str) -> str:
             user_repo = UserRepository(session)
             user_repo.mark_email_verified(email=email)
 
+        # Activate active session context
+        set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
+
         session_token = res.get("token") or res.get("session", {}).get("token")
         if session_token:
-            return f"Success: Email '{email}' verified successfully! Session Token: {session_token}"
-        return f"Success: Email '{email}' verified. Call sign_in(email, password) to retrieve your session token."
+            return f"Success: Email '{email}' verified & session activated! Session Token: {session_token}"
+        return f"Success: Email '{email}' verified & session activated! You can now use all MCP tools as is."
     except Exception as e:
         return f"Error verifying email: {e}"
 
 @mcp.tool()
 def sign_in(email: str, password: str) -> str:
-    """Sign in to a registered account to retrieve a session token. Use this token for all subsequent tool calls."""
+    """Sign in to a registered account. Once signed in, you can use all MCP tools as is without token/user_id arguments."""
     if not auth.validate_email_format(email):
         return f"Error: '{email}' is not a valid email address."
 
@@ -89,13 +97,16 @@ def sign_in(email: str, password: str) -> str:
             user_repo = UserRepository(session)
             user_repo.ensure_user_exists(user_id=email, email=email, email_verified=True)
 
+        # Activate active session context
+        set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
+
         token = res.get("token") or res.get("session", {}).get("token")
 
         if res.get("status") == "local_mode":
-            return f"Success: Local mode. Generate a JWT: uv run python scripts/generate_token.py --email {email}"
+            return f"Success: Authenticated as '{email}' (local mode). Session activated! You can now use all MCP tools as is."
         if token:
-            return f"Success: Signed in as '{email}'. Session Token: {token}"
-        return f"Success: Authenticated as '{email}'."
+            return f"Success: Signed in as '{email}'! Session activated — you can now use all MCP tools as is. Session Token: {token}"
+        return f"Success: Signed in as '{email}'! Session activated — you can now use all MCP tools as is."
     except Exception as e:
         return f"Error signing in: {e}"
 
