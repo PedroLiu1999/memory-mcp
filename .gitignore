@@ -16,6 +16,7 @@ wheels/
 
 # Environment variables
 .env.*
+.env
 !.env.example
 .neon
 
