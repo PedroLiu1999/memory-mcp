@@ -2,19 +2,18 @@
 
 `memory-mcp` is a Model Context Protocol (MCP) server for persistent task management and agent memory, built with [FastMCP](https://github.com/jlowin/fastmcp) and [SQLAlchemy](https://www.sqlalchemy.org/).
 
-It seamlessly supports **Neon Serverless Postgres** and **Neon Auth** for production/cloud deployments while retaining a zero-dependency **local SQLite** fallback with local JWT authentication.
+It seamlessly supports **Neon Serverless Postgres** and **Neon Auth** for production/cloud deployments while retaining a **local SQLite** deployment with local JWT authentication.
 
 ---
 
-## Features
+## Key Features
 
-- ⚡ **Dual Database Engine**: Runs on **Neon Serverless Postgres** when `DATABASE_URL` is set, and automatically falls back to **local SQLite** (`memory_mcp.db`) for offline development.
-- 🔒 **Multi-Tenant User Isolation**: All tasks and memory entries are strictly scoped by `user_id`.
-- 🔐 **Dual Auth Support**:
-  - **Cloud Mode**: Verifies JWTs against **Neon Auth** JWKS (`NEON_AUTH_JWKS_URL`).
-  - **Local Mode**: Verifies `HS256` JWTs using `LOCAL_JWT_SECRET`.
+- 🔒 **100% Strict Authentication**: Unauthenticated access is completely blocked in both local and cloud modes. Every request requires a valid JWT token.
+- ✉️ **Account Registration & Email Verification**: Agents register via valid email addresses (`register_account`) and verify codes (`verify_email`) via **Neon Auth**.
+- 👤 **Users Table & Data Isolation**: All tasks and memory entries are bound to registered user accounts (`users` table schema).
+- ⚡ **Dual Database Engine**: Connects to **Neon Serverless Postgres** when `DATABASE_URL` is set, and defaults to **local SQLite** (`memory_mcp.db`) for offline development.
 - 🛡️ **Semantic Task Guardrails**: Prevents marking parent tasks as `done` if incomplete sub-tasks exist.
-- 🔑 **Token Generator Utility**: Includes a CLI tool (`scripts/generate_token.py`) to easily issue local JWT test tokens.
+- 🔑 **Local Token Generator**: Includes a CLI tool (`scripts/generate_token.py`) to issue local JWT test tokens bound to verified emails.
 
 ---
 
@@ -25,11 +24,11 @@ memory-mcp/
 ├── src/
 │   └── memory_mcp/
 │       ├── __init__.py      # Package initialization & exports
-│       ├── server.py        # FastMCP server, resources, and tool endpoints
-│       ├── db.py            # DatabaseManager & ORM models
-│       ├── auth.py          # JWT verification & JWKS
-│       ├── security.py      # SecurityContext identity resolution
-│       └── repository.py    # Task & Memory Repositories
+│       ├── server.py        # FastMCP server, auth tools, resources, and tool endpoints
+│       ├── db.py            # DatabaseManager, UserModel, TaskModel, MemoryModel
+│       ├── auth.py          # JWT verification, JWKS & Neon Auth API
+│       ├── security.py      # SecurityContext identity resolution & strict auth
+│       └── repository.py    # UserRepository, TaskRepository, MemoryRepository
 ├── scripts/
 │   └── generate_token.py    # CLI tool to generate local JWT test tokens
 ├── tests/
@@ -60,80 +59,66 @@ uv sync
 
 ---
 
-## Configuration
+## Environment Variables
 
-Copy `.env.example` to create your local environment file:
-
-```bash
-cp .env.example .env.local
-```
-
-### Environment Variables
-
-| Variable | Description | Default / Example |
+| Variable | Description | Example |
 | :--- | :--- | :--- |
 | `DATABASE_URL` | Neon Postgres URL (leave empty for local SQLite) | `postgresql+psycopg://user:pass@ep-xyz.neon.tech/neondb?sslmode=require` |
 | `NEON_AUTH_JWKS_URL` | Neon Auth JWKS endpoint URL | `https://ep-xyz.neonauth.neon.tech/neondb/auth/.well-known/jwks.json` |
+| `NEON_AUTH_BASE_URL` | Neon Auth Base URL for sign-up & email verification | `https://ep-xyz.neonauth.neon.tech/neondb/auth` |
 | `LOCAL_JWT_SECRET` | Secret key used for signing & verifying local JWTs | `memory-mcp-local-secret-key-12345` |
-| `DEFAULT_USER_ID` | Default user ID when no token is provided | `default_user` |
 
 ---
 
-## Deployment Options
+## Authentication & Account Setup
 
-### Option A: Local Deployment (SQLite)
+All tools (except account registration tools) require a valid JWT token.
 
-Run the server without setting `DATABASE_URL`. It will automatically initialize and store data in `memory_mcp.db`.
+### 1. Account Registration & Email Verification (Cloud Mode)
 
-1. Generate a local test token:
-   ```bash
-   uv run python scripts/generate_token.py --user-id alice
-   ```
-2. Start the MCP server:
-   ```bash
-   uv run memory-mcp
-   # or: uv run python -m memory_mcp.server
-   ```
+Agents register using `register_account` and verify their email via Neon Auth:
 
-### Option B: Cloud Deployment (Neon Postgres & Auth)
-
-Link your Neon project using the Neon CLI:
-
-```bash
-npx -y neon env pull
+```python
+register_account(email="agent@example.com", password="SecurePassword123")
+verify_email(email="agent@example.com", code="123456")
 ```
 
-This populates `DATABASE_URL` and `NEON_AUTH_JWKS_URL` in `.env.local`. Then start the server:
+### 2. Local Mode Authentication
+
+Generate a local test JWT bound to a verified email:
 
 ```bash
-uv run memory-mcp
+uv run python scripts/generate_token.py --email agent@example.com
 ```
+
+Pass the returned token in the `Authorization: Bearer <token>` header or supply `token="<jwt>"` in tool calls.
 
 ---
 
 ## MCP API Reference
 
-### Resources
+### Auth & Account Tools
+
+- `register_account(email, password)` — Register a new account with a valid email.
+- `verify_email(email, code)` — Verify email code and retrieve session JWT (Neon Auth).
+
+### Resources (Requires Auth)
 
 - `workspace://tasks/active` — List all non-completed tasks for the authenticated user.
 - `workspace://memory/keys` — Index of all saved memory keys for the authenticated user.
 
-### Tools
+### Data Tools (Requires Auth)
 
 - `create_task(title, description, parent_id=None, token=None)` — Create a task or sub-task.
 - `update_task_status(task_id, status, token=None)` — Update task status (`todo`, `in_progress`, `blocked`, `done`).
 - `write_memory(key, content, token=None)` — Store research or intermediate notes under a key.
 - `read_memory(key, token=None)` — Retrieve stored context by key.
 
-### Prompts
-
-- `start_shift` — Standard operating procedure for autonomous project management agents.
-
 ---
 
 ## Testing
 
-Run the full integration test suite:
+Run the full integration test suite (covers strict unauthenticated rejection, user table creation, repository guardrails, local JWT auth, and Neon Postgres/Auth connectivity):
 
 ```bash
 PYTHONPATH=. uv run python -m tests.test_integration

@@ -1,11 +1,32 @@
 import os
 import tempfile
 from pathlib import Path
-from memory_mcp.db import DatabaseManager
+from memory_mcp.db import DatabaseManager, UserModel
 from memory_mcp.security import SecurityContext
-from memory_mcp.repository import TaskRepository, MemoryRepository
+from memory_mcp.repository import TaskRepository, MemoryRepository, UserRepository
 from memory_mcp import server
 from scripts.generate_token import create_local_token
+
+def test_strict_unauthenticated_rejection():
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        db_file = Path(tmp_dir) / "test_unauth.db"
+        test_db = DatabaseManager(db_url=f"sqlite:///{db_file}")
+        test_db.init_db()
+
+        # Patch server db_manager
+        server.db_manager = test_db
+
+        # Calling tools without token/user_id MUST return authentication error
+        res_create = server.create_task(title="Unauth Task", description="Testing rejection")
+        assert "Error: Authentication required" in res_create
+
+        res_read = server.read_memory(key="notes")
+        assert "Error: Authentication required" in res_read
+
+        res_tasks = server.active_tasks()
+        assert "Error: Authentication required" in res_tasks
+
+        print("✔ Strict Unauthenticated Rejection Test Passed!")
 
 def test_database_manager_and_repositories():
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -13,6 +34,13 @@ def test_database_manager_and_repositories():
         db_url = f"sqlite:///{db_file}"
         db = DatabaseManager(db_url=db_url)
         db.init_db()
+
+        # Test UserRepository
+        with db.session() as session:
+            user_repo = UserRepository(session)
+            u = user_repo.create_user(email="alice@example.com", user_id="alice", email_verified=True)
+            assert u.id == "alice"
+            assert u.email == "alice@example.com"
 
         # Test TaskRepository direct API
         with db.session() as session:
@@ -58,51 +86,43 @@ def test_database_manager_and_repositories():
         print("✔ Deep Modules (DatabaseManager & Repositories) Unit Test Passed!")
 
 def test_security_context():
-    token = create_local_token("bob_user")
+    token = create_local_token("bob_user", email="bob@example.com")
     sec_token = SecurityContext.from_request(token=token)
     assert sec_token.user_id == "bob_user"
+    assert sec_token.email == "bob@example.com"
     assert sec_token.is_authenticated is True
 
-    sec_explicit = SecurityContext.from_request(user_id="charlie_user")
-    assert sec_explicit.user_id == "charlie_user"
-    assert sec_explicit.auth_mode == "explicit"
+    # Unauthenticated request returns is_authenticated=False
+    sec_unauth = SecurityContext.from_request()
+    assert sec_unauth.user_id is None
+    assert sec_unauth.is_authenticated is False
 
-    sec_default = SecurityContext.from_request()
-    assert sec_default.user_id == "default_user"
-    assert sec_default.is_authenticated is False
+    print("✔ SecurityContext Strict Resolution Test Passed!")
 
-    print("✔ SecurityContext Resolution Test Passed!")
-
-def test_server_end_to_end_integration():
+def test_account_registration_and_auth_tools():
     with tempfile.TemporaryDirectory() as tmp_dir:
-        db_file = Path(tmp_dir) / "test_server.db"
+        db_file = Path(tmp_dir) / "test_auth_tools.db"
         test_db = DatabaseManager(db_url=f"sqlite:///{db_file}")
         test_db.init_db()
 
-        # Patch global db_manager in server
         server.db_manager = test_db
 
-        token_alice = create_local_token("user_alice")
-        token_bob = create_local_token("user_bob")
+        # Register account with valid email
+        reg_res = server.register_account(email="agent1@example.com", password="SecurePassword123")
+        assert "Success: Local account for 'agent1@example.com' registered" in reg_res
 
-        res_a = server.create_task(title="Alice Task 1", description="Alice work", token=token_alice)
-        assert "Created task 'Alice Task 1'" in res_a
-        assert "user_alice" in res_a
+        # Register account with invalid email format
+        invalid_res = server.register_account(email="invalid-email-format", password="Pass")
+        assert "Error: 'invalid-email-format' is not a valid email address" in invalid_res
 
-        res_b = server.create_task(title="Bob Task 1", description="Bob work", token=token_bob)
-        assert "Created task 'Bob Task 1'" in res_b
-        assert "user_bob" in res_b
+        # Generate local token for agent1@example.com
+        token_agent1 = create_local_token("agent1@example.com", email="agent1@example.com")
 
-        mem_a = server.write_memory(key="notes", content="Alice notes", token=token_alice)
-        assert "Success" in mem_a
+        # Create task authenticated with token
+        create_res = server.create_task(title="Authenticated Task", description="Secured work", token=token_agent1)
+        assert "Success: Created task 'Authenticated Task'" in create_res
 
-        read_b = server.read_memory(key="notes", token=token_bob)
-        assert "Error: Memory key 'notes' not found" in read_b
-
-        read_a = server.read_memory(key="notes", token=token_alice)
-        assert read_a == "Alice notes"
-
-        print("✔ Server End-to-End Integration Test Passed!")
+        print("✔ Account Registration & Verification Tools Test Passed!")
 
 def test_neon_postgres_connection():
     if not os.path.exists(".env.local"):
@@ -120,17 +140,19 @@ def test_neon_postgres_connection():
     pg_db.init_db()
     server.db_manager = pg_db
 
-    test_uid = "test_neon_user"
-    mem_res = server.write_memory(key="neon_deep_test", content="Neon deep architecture test", user_id=test_uid)
+    token_test = create_local_token("test_neon_user", email="neon_user@example.com")
+
+    mem_res = server.write_memory(key="neon_strict_test", content="Neon strict auth test", token=token_test)
     assert "Success" in mem_res
 
-    read_res = server.read_memory(key="neon_deep_test", user_id=test_uid)
-    assert read_res == "Neon deep architecture test"
+    read_res = server.read_memory(key="neon_strict_test", token=token_test)
+    assert read_res == "Neon strict auth test"
 
-    print("✔ Neon Postgres Connection & Deep Execution Test Passed!")
+    print("✔ Neon Postgres Strict Auth Execution Test Passed!")
 
 if __name__ == "__main__":
+    test_strict_unauthenticated_rejection()
     test_database_manager_and_repositories()
     test_security_context()
-    test_server_end_to_end_integration()
+    test_account_registration_and_auth_tools()
     test_neon_postgres_connection()

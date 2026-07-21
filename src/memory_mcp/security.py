@@ -11,12 +11,12 @@ logger = logging.getLogger("memory-mcp.security")
 class SecurityContext:
     """
     Security Context module.
-    Encapsulates identity extraction, token verification, and fallback logic
-    behind a clean, immutable seam.
+    Encapsulates identity extraction, token verification, and strict unauthenticated handling.
     """
-    user_id: str
-    auth_mode: str  # "explicit", "neon_auth", "local_jwt", or "default"
+    user_id: Optional[str]
+    auth_mode: str  # "explicit", "neon_auth", "local_jwt", or "unauthenticated"
     is_authenticated: bool = False
+    email: Optional[str] = None
 
     @classmethod
     def from_request(
@@ -26,7 +26,8 @@ class SecurityContext:
         ctx: Optional[Context] = None
     ) -> "SecurityContext":
         if user_id:
-            return cls(user_id=user_id, auth_mode="explicit", is_authenticated=True)
+            email = user_id if "@" in str(user_id) else None
+            return cls(user_id=user_id, auth_mode="explicit", is_authenticated=True, email=email)
 
         target_token = token
 
@@ -37,14 +38,13 @@ class SecurityContext:
         if target_token:
             try:
                 payload = auth.verify_jwt_token(target_token)
-                uid = payload.get("user_id") or payload.get("sub") or payload.get("id")
+                uid = payload.get("user_id") or payload.get("sub") or payload.get("id") or payload.get("email")
+                email = payload.get("email") or (uid if uid and "@" in str(uid) else None)
                 if uid:
                     auth_mode = "neon_auth" if os.getenv("NEON_AUTH_JWKS_URL") else "local_jwt"
-                    return cls(user_id=str(uid), auth_mode=auth_mode, is_authenticated=True)
+                    return cls(user_id=str(uid), auth_mode=auth_mode, is_authenticated=True, email=email)
             except Exception as e:
                 logger.warning(f"Failed to authenticate token in SecurityContext: {e}")
-                if os.getenv("ENFORCE_AUTH", "false").lower() == "true":
-                    raise PermissionError(f"Authentication failed: {e}")
 
-        default_uid = os.getenv("DEFAULT_USER_ID", auth.DEFAULT_USER_ID)
-        return cls(user_id=default_uid, auth_mode="default", is_authenticated=False)
+        # Unauthenticated: default fallback removed completely
+        return cls(user_id=None, auth_mode="unauthenticated", is_authenticated=False, email=None)

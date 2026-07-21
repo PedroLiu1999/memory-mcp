@@ -8,6 +8,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    Boolean,
     DateTime,
     ForeignKey,
     PrimaryKeyConstraint,
@@ -36,11 +37,19 @@ load_env_file()
 
 Base = declarative_base()
 
+class UserModel(Base):
+    __tablename__ = "users"
+
+    id = Column(String(255), primary_key=True)
+    email = Column(String(255), unique=True, nullable=False)
+    email_verified = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
 class TaskModel(Base):
     __tablename__ = "tasks"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    user_id = Column(String(255), nullable=False, index=True, default="default_user")
+    user_id = Column(String(255), ForeignKey("users.id"), nullable=False, index=True)
     title = Column(Text, nullable=False)
     description = Column(Text, nullable=True)
     status = Column(String(50), nullable=False, default="todo")
@@ -50,7 +59,7 @@ class TaskModel(Base):
 class MemoryModel(Base):
     __tablename__ = "memory"
 
-    user_id = Column(String(255), primary_key=True, default="default_user")
+    user_id = Column(String(255), ForeignKey("users.id"), primary_key=True)
     key = Column(String(255), primary_key=True)
     content = Column(Text, nullable=False)
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())

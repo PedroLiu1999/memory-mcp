@@ -2,7 +2,54 @@ import datetime
 from typing import Optional, List
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from .db import TaskModel, MemoryModel
+from .db import UserModel, TaskModel, MemoryModel
+
+class UserRepository:
+    """
+    Deep User Repository module.
+    Manages user account persistence, email verification status, and user lookups.
+    """
+    def __init__(self, session: Session):
+        self.session = session
+
+    def create_user(self, email: str, user_id: Optional[str] = None, email_verified: bool = False) -> UserModel:
+        uid = user_id or email
+        stmt = select(UserModel).where(UserModel.id == uid)
+        user = self.session.scalar(stmt)
+        if user:
+            user.email = email
+            user.email_verified = email_verified
+        else:
+            user = UserModel(id=uid, email=email, email_verified=email_verified)
+            self.session.add(user)
+        self.session.flush()
+        return user
+
+    def get_by_email(self, email: str) -> Optional[UserModel]:
+        stmt = select(UserModel).where(UserModel.email == email)
+        return self.session.scalar(stmt)
+
+    def get_by_id(self, user_id: str) -> Optional[UserModel]:
+        stmt = select(UserModel).where(UserModel.id == user_id)
+        return self.session.scalar(stmt)
+
+    def ensure_user_exists(self, user_id: str, email: Optional[str] = None, email_verified: bool = False) -> UserModel:
+        stmt = select(UserModel).where(UserModel.id == user_id)
+        user = self.session.scalar(stmt)
+        if not user:
+            user_email = email or (user_id if "@" in user_id else f"{user_id}@local")
+            user = UserModel(id=user_id, email=user_email, email_verified=email_verified)
+            self.session.add(user)
+            self.session.flush()
+        return user
+
+    def mark_email_verified(self, email: str) -> Optional[UserModel]:
+        user = self.get_by_email(email)
+        if user:
+            user.email_verified = True
+            self.session.flush()
+        return user
+
 
 class TaskRepository:
     """
@@ -12,9 +59,12 @@ class TaskRepository:
     """
     VALID_STATUSES = ['todo', 'in_progress', 'blocked', 'done']
 
-    def __init__(self, session: Session, user_id: str):
+    def __init__(self, session: Session, user_id: str, email: Optional[str] = None):
         self.session = session
         self.user_id = user_id
+        # Ensure user account exists in users table
+        user_repo = UserRepository(session)
+        user_repo.ensure_user_exists(user_id=self.user_id, email=email, email_verified=True)
 
     def create_task(self, title: str, description: str, parent_id: Optional[int] = None) -> TaskModel:
         if parent_id is not None:
@@ -76,9 +126,12 @@ class MemoryRepository:
     Deep Memory Repository module.
     Hides memory key-value upsert logic and date maintenance behind a simple interface.
     """
-    def __init__(self, session: Session, user_id: str):
+    def __init__(self, session: Session, user_id: str, email: Optional[str] = None):
         self.session = session
         self.user_id = user_id
+        # Ensure user account exists in users table
+        user_repo = UserRepository(session)
+        user_repo.ensure_user_exists(user_id=self.user_id, email=email, email_verified=True)
 
     def write(self, key: str, content: str) -> MemoryModel:
         stmt = select(MemoryModel).where(
