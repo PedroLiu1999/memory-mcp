@@ -116,6 +116,9 @@ def test_security_context():
     print("✔ SecurityContext Strict Resolution Test Passed!")
 
 def test_account_registration_and_auth_tools():
+    import time
+    test_email = f"agent_{int(time.time())}@example.com"
+
     with tempfile.TemporaryDirectory() as tmp_dir:
         db_file = Path(tmp_dir) / "test_auth_tools.db"
         test_db = DatabaseManager(db_url=f"sqlite:///{db_file}")
@@ -124,15 +127,15 @@ def test_account_registration_and_auth_tools():
         server.db_manager = test_db
 
         # Register account with valid email
-        reg_res = server.register_account(email="agent1@example.com", password="SecurePassword123")
-        assert "registered" in reg_res.lower()
+        reg_res = server.register_account(email=test_email, password="SecurePassword123")
+        assert "success" in reg_res.lower() or "registered" in reg_res.lower()
 
         # Register account with invalid email format
         invalid_res = server.register_account(email="invalid-email-format", password="Pass")
         assert "Error: 'invalid-email-format' is not a valid email address" in invalid_res
 
-        # Generate local token for agent1@example.com
-        token_agent1 = create_local_token("agent1@example.com", email="agent1@example.com")
+        # Generate local token for test_email
+        token_agent1 = create_local_token(test_email, email=test_email)
 
         # Create task authenticated with token
         create_res = server.create_task(title="Authenticated Task", description="Secured work", token=token_agent1)

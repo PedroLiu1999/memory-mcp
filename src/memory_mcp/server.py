@@ -23,14 +23,15 @@ def register_account(email: str, password: str) -> str:
 
     try:
         res = auth.neon_auth_sign_up(email=email, password=password)
+        if res.get("status") == "neon_auth_error":
+            return f"Error: Account registration failed via Neon Auth. {res.get('message')}"
+
         with db_manager.session() as session:
             user_repo = UserRepository(session)
             user_repo.create_user(email=email, user_id=email, email_verified=False)
 
         if res.get("status") == "local_mode":
             return f"Success: Local account for '{email}' registered. Generate a local JWT token using: uv run python scripts/generate_token.py --email {email}"
-        elif res.get("status") == "neon_auth_error":
-            return f"Neon Auth Notice: {res.get('message')}. Account for '{email}' registered in local database."
         return f"Success: Account registered for '{email}' via Neon Auth. Check your email inbox for the verification code and call verify_email(email, code)."
     except Exception as e:
         return f"Error registering account: {e}"
@@ -43,6 +44,9 @@ def verify_email(email: str, code: str) -> str:
 
     try:
         res = auth.neon_auth_verify_email(email=email, code=code)
+        if res.get("status") == "neon_auth_error":
+            return f"Error: Email verification failed via Neon Auth. {res.get('message')}"
+
         with db_manager.session() as session:
             user_repo = UserRepository(session)
             user_repo.mark_email_verified(email=email)
