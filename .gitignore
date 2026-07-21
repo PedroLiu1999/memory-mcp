@@ -16,3 +16,11 @@ wheels/
 
 # Environment variables
 .env
+.env.*
+.neon
+
+# Agent
+.agents/
+skills-lock.json
+
+node_modules/
