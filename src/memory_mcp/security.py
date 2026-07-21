@@ -1,5 +1,6 @@
 import os
 import logging
+import contextvars
 from dataclasses import dataclass
 from typing import Optional
 from fastmcp import Context
@@ -7,24 +8,25 @@ from . import auth
 
 logger = logging.getLogger("memory-mcp.security")
 
-_active_security_context: Optional["SecurityContext"] = None
+# ContextVar for thread-safe and asyncio task-safe concurrent session context
+_active_security_context_var: contextvars.ContextVar[Optional["SecurityContext"]] = contextvars.ContextVar(
+    "active_security_context", default=None
+)
 
 def set_active_context(sc: "SecurityContext"):
-    global _active_security_context
-    _active_security_context = sc
+    _active_security_context_var.set(sc)
 
 def get_active_context() -> Optional["SecurityContext"]:
-    return _active_security_context
+    return _active_security_context_var.get()
 
 def clear_active_context():
-    global _active_security_context
-    _active_security_context = None
+    _active_security_context_var.set(None)
 
 @dataclass(frozen=True)
 class SecurityContext:
     """
     Security Context module.
-    Encapsulates identity extraction, token verification, and session state caching.
+    Encapsulates identity extraction, token verification, and task-isolated session state caching.
     """
     user_id: Optional[str]
     auth_mode: str  # "explicit", "neon_auth", "local_jwt", "session", or "unauthenticated"
@@ -65,7 +67,7 @@ class SecurityContext:
             except Exception as e:
                 logger.warning(f"Failed to authenticate token in SecurityContext: {e}")
 
-        # Session Caching Fallback: check if active authenticated session exists (from sign_in or previous call)
+        # Task/Thread-isolated Session Caching Fallback: check if active session exists
         active = get_active_context()
         if active and active.is_authenticated:
             return active
