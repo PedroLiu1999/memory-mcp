@@ -29,7 +29,9 @@ def register_account(email: str, password: str) -> str:
 
         if res.get("status") == "local_mode":
             return f"Success: Local account for '{email}' registered. Generate a local JWT token using: uv run python scripts/generate_token.py --email {email}"
-        return f"Success: Account registered for '{email}'. Check your email inbox for the verification code and call verify_email(email, code)."
+        elif res.get("status") == "neon_auth_error":
+            return f"Neon Auth Notice: {res.get('message')}. Account for '{email}' registered in local database."
+        return f"Success: Account registered for '{email}' via Neon Auth. Check your email inbox for the verification code and call verify_email(email, code)."
     except Exception as e:
         return f"Error registering account: {e}"
 

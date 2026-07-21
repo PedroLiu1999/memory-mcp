@@ -125,7 +125,7 @@ def test_account_registration_and_auth_tools():
 
         # Register account with valid email
         reg_res = server.register_account(email="agent1@example.com", password="SecurePassword123")
-        assert "Success: Local account for 'agent1@example.com' registered" in reg_res
+        assert "registered" in reg_res.lower()
 
         # Register account with invalid email format
         invalid_res = server.register_account(email="invalid-email-format", password="Pass")

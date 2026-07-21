@@ -103,7 +103,7 @@ def get_user_id_from_token(token: Optional[str]) -> Optional[str]:
         return None
 
 def neon_auth_sign_up(email: str, password: str) -> Dict[str, Any]:
-    """Calls Neon Auth endpoint to register a new user email, falling back gracefully to local mode."""
+    """Calls Neon Auth endpoint to register a new user email."""
     if not validate_email_format(email):
         raise ValueError(f"Invalid email address syntax: '{email}'")
 
@@ -111,12 +111,27 @@ def neon_auth_sign_up(email: str, password: str) -> Dict[str, Any]:
     if base_url:
         try:
             url = f"{base_url.rstrip('/')}/sign-up/email"
-            resp = requests.post(url, json={"email": email, "password": password, "name": email}, timeout=5)
+            origin = os.getenv("NEON_AUTH_ORIGIN", base_url.rstrip('/'))
+            headers = {
+                "Origin": origin,
+                "Content-Type": "application/json"
+            }
+            resp = requests.post(url, json={"email": email, "password": password, "name": email}, headers=headers, timeout=10)
             if resp.status_code < 400:
-                return resp.json()
+                result = resp.json() if resp.text else {}
+                result["status"] = "neon_auth"
+                return result
             logger.warning(f"Neon Auth Sign-Up returned HTTP {resp.status_code}: {resp.text}")
+            return {
+                "status": "neon_auth_error",
+                "message": f"Neon Auth error ({resp.status_code}): {resp.text}"
+            }
         except Exception as e:
             logger.warning(f"Neon Auth Sign-Up request failed: {e}")
+            return {
+                "status": "neon_auth_error",
+                "message": f"Neon Auth connection failed: {e}"
+            }
 
     return {
         "status": "local_mode",
@@ -124,7 +139,7 @@ def neon_auth_sign_up(email: str, password: str) -> Dict[str, Any]:
     }
 
 def neon_auth_verify_email(email: str, code: str) -> Dict[str, Any]:
-    """Calls Neon Auth endpoint to verify email code and retrieve session JWT, falling back gracefully to local mode."""
+    """Calls Neon Auth endpoint to verify email code and retrieve session JWT."""
     if not validate_email_format(email):
         raise ValueError(f"Invalid email address syntax: '{email}'")
 
@@ -132,12 +147,27 @@ def neon_auth_verify_email(email: str, code: str) -> Dict[str, Any]:
     if base_url:
         try:
             url = f"{base_url.rstrip('/')}/verify-email"
-            resp = requests.post(url, json={"email": email, "code": code}, timeout=5)
+            origin = os.getenv("NEON_AUTH_ORIGIN", base_url.rstrip('/'))
+            headers = {
+                "Origin": origin,
+                "Content-Type": "application/json"
+            }
+            resp = requests.post(url, json={"email": email, "code": code}, headers=headers, timeout=10)
             if resp.status_code < 400:
-                return resp.json()
+                result = resp.json() if resp.text else {}
+                result["status"] = "neon_auth"
+                return result
             logger.warning(f"Neon Auth Verification returned HTTP {resp.status_code}: {resp.text}")
+            return {
+                "status": "neon_auth_error",
+                "message": f"Neon Auth verification error ({resp.status_code}): {resp.text}"
+            }
         except Exception as e:
             logger.warning(f"Neon Auth Verification request failed: {e}")
+            return {
+                "status": "neon_auth_error",
+                "message": f"Neon Auth connection failed: {e}"
+            }
 
     return {
         "status": "local_mode",
