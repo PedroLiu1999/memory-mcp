@@ -47,9 +47,31 @@ def register_account(email: str, password: str) -> str:
             return f"Success: Local account for '{email}' registered. Generate a local JWT token using: uv run python scripts/generate_token.py --email {email}"
         if token:
             return f"Success: Account registered for '{email}' via Neon Auth. Session Token: {token}"
-        return f"Success: Account registered for '{email}' via Neon Auth."
+        return f"Success: Account registered for '{email}' via Neon Auth. Email verification is enabled — check your email inbox for the verification token and call verify_email(email, token)."
     except Exception as e:
         return f"Error registering account: {e}"
+
+@mcp.tool()
+def verify_email(email: str, token: str) -> str:
+    """Verify account email address with the verification token/code received via email (Neon Auth)."""
+    if not auth.validate_email_format(email):
+        return f"Error: '{email}' is not a valid email address."
+
+    try:
+        res = auth.neon_auth_verify_email(email=email, code=token)
+        if res.get("status") == "neon_auth_error":
+            return f"Error: Email verification failed via Neon Auth. {res.get('message')}"
+
+        with db_manager.session() as session:
+            user_repo = UserRepository(session)
+            user_repo.mark_email_verified(email=email)
+
+        session_token = res.get("token") or res.get("session", {}).get("token")
+        if session_token:
+            return f"Success: Email '{email}' verified successfully! Session Token: {session_token}"
+        return f"Success: Email '{email}' verified. Call sign_in(email, password) to retrieve your session token."
+    except Exception as e:
+        return f"Error verifying email: {e}"
 
 @mcp.tool()
 def sign_in(email: str, password: str) -> str:
