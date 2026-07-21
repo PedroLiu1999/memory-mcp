@@ -13,11 +13,11 @@ db_manager.init_db()
 
 AUTH_REQUIRED_ERROR = "Error: Authentication required. Please supply a valid JWT token."
 
-# --- MCP Auth Tools (Account Registration & Verification) ---
+# --- MCP Auth Tools (Account Registration & Sign-In) ---
 
 @mcp.tool()
 def register_account(email: str, password: str) -> str:
-    """Register a new user account with a valid email. In cloud mode, sends verification email via Neon Auth."""
+    """Register a new user account with a valid email. Returns a session token on success."""
     if not auth.validate_email_format(email):
         return f"Error: '{email}' is not a valid email address. Please supply a valid email format."
 
@@ -29,44 +29,31 @@ def register_account(email: str, password: str) -> str:
                 with db_manager.session() as session:
                     user_repo = UserRepository(session)
                     user_repo.ensure_user_exists(user_id=email, email=email, email_verified=True)
-                return f"Notice: Account '{email}' is already registered in Neon Auth. Please call sign_in(email, password) to obtain your session token."
+                return f"Notice: Account '{email}' is already registered. Please call sign_in(email, password) to obtain your session token."
             return f"Error: Account registration failed via Neon Auth. {msg}"
+
+        # Extract user_id from Neon Auth response
+        neon_user = res.get("user", {})
+        user_id = neon_user.get("id") or email
 
         with db_manager.session() as session:
             user_repo = UserRepository(session)
-            user_repo.create_user(email=email, user_id=email, email_verified=False)
+            user_repo.create_user(email=email, user_id=email, email_verified=bool(neon_user.get("emailVerified")))
+
+        # Extract session token from Neon Auth sign-up response
+        token = res.get("token") or res.get("session", {}).get("token")
 
         if res.get("status") == "local_mode":
             return f"Success: Local account for '{email}' registered. Generate a local JWT token using: uv run python scripts/generate_token.py --email {email}"
-        return f"Success: Account registered for '{email}' via Neon Auth. Check your email inbox for the verification code and call verify_email(email, code)."
+        if token:
+            return f"Success: Account registered for '{email}' via Neon Auth. Session Token: {token}"
+        return f"Success: Account registered for '{email}' via Neon Auth."
     except Exception as e:
         return f"Error registering account: {e}"
 
 @mcp.tool()
-def verify_email(email: str, code: str) -> str:
-    """Verify account email address with the verification code received via email (Neon Auth)."""
-    if not auth.validate_email_format(email):
-        return f"Error: '{email}' is not a valid email address."
-
-    try:
-        res = auth.neon_auth_verify_email(email=email, code=code)
-        if res.get("status") == "neon_auth_error":
-            return f"Error: Email verification failed via Neon Auth. {res.get('message')}"
-
-        with db_manager.session() as session:
-            user_repo = UserRepository(session)
-            user_repo.mark_email_verified(email=email)
-
-        token = res.get("token") or res.get("session", {}).get("token")
-        if token:
-            return f"Success: Email '{email}' verified successfully! Session Token: {token}"
-        return f"Success: Email '{email}' verified."
-    except Exception as e:
-        return f"Error verifying email: {e}"
-
-@mcp.tool()
 def sign_in(email: str, password: str) -> str:
-    """Sign in to a registered Neon Auth user account to retrieve a session JWT token."""
+    """Sign in to a registered account to retrieve a session token. Use this token for all subsequent tool calls."""
     if not auth.validate_email_format(email):
         return f"Error: '{email}' is not a valid email address."
 
@@ -75,9 +62,17 @@ def sign_in(email: str, password: str) -> str:
         if res.get("status") == "neon_auth_error":
             return f"Error: Sign-in failed via Neon Auth. {res.get('message')}"
 
+        # Ensure user exists in local DB
+        with db_manager.session() as session:
+            user_repo = UserRepository(session)
+            user_repo.ensure_user_exists(user_id=email, email=email, email_verified=True)
+
         token = res.get("token") or res.get("session", {}).get("token")
+
+        if res.get("status") == "local_mode":
+            return f"Success: Local mode. Generate a JWT: uv run python scripts/generate_token.py --email {email}"
         if token:
-            return f"Success: Signed in successfully as '{email}'! Session Token: {token}"
+            return f"Success: Signed in as '{email}'. Session Token: {token}"
         return f"Success: Authenticated as '{email}'."
     except Exception as e:
         return f"Error signing in: {e}"
