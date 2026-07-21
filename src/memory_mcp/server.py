@@ -58,6 +58,24 @@ def verify_email(email: str, code: str) -> str:
     except Exception as e:
         return f"Error verifying email: {e}"
 
+@mcp.tool()
+def sign_in(email: str, password: str) -> str:
+    """Sign in to a registered Neon Auth user account to retrieve a session JWT token."""
+    if not auth.validate_email_format(email):
+        return f"Error: '{email}' is not a valid email address."
+
+    try:
+        res = auth.neon_auth_sign_in(email=email, password=password)
+        if res.get("status") == "neon_auth_error":
+            return f"Error: Sign-in failed via Neon Auth. {res.get('message')}"
+
+        token = res.get("token") or res.get("session", {}).get("token")
+        if token:
+            return f"Success: Signed in successfully as '{email}'! Session Token: {token}"
+        return f"Success: Authenticated as '{email}'."
+    except Exception as e:
+        return f"Error signing in: {e}"
+
 # --- MCP Resources (The View) ---
 
 @mcp.resource("workspace://tasks/active")

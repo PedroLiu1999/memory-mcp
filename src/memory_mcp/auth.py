@@ -152,7 +152,8 @@ def neon_auth_verify_email(email: str, code: str) -> Dict[str, Any]:
                 "Origin": origin,
                 "Content-Type": "application/json"
             }
-            resp = requests.post(url, json={"email": email, "code": code}, headers=headers, timeout=10)
+            # Neon Auth (Better Auth) expects HTTP GET with ?token=code query parameter
+            resp = requests.get(url, params={"token": code}, headers=headers, timeout=10)
             if resp.status_code < 400:
                 result = resp.json() if resp.text else {}
                 result["status"] = "neon_auth"
@@ -172,4 +173,40 @@ def neon_auth_verify_email(email: str, code: str) -> Dict[str, Any]:
     return {
         "status": "local_mode",
         "message": "Local mode does not require email code verification. Use generate_token.py to get your JWT."
+    }
+
+def neon_auth_sign_in(email: str, password: str) -> Dict[str, Any]:
+    """Calls Neon Auth endpoint to sign in with email and password to retrieve a session JWT."""
+    if not validate_email_format(email):
+        raise ValueError(f"Invalid email address syntax: '{email}'")
+
+    base_url = os.getenv("NEON_AUTH_BASE_URL")
+    if base_url:
+        try:
+            url = f"{base_url.rstrip('/')}/sign-in/email"
+            origin = os.getenv("NEON_AUTH_ORIGIN", base_url.rstrip('/'))
+            headers = {
+                "Origin": origin,
+                "Content-Type": "application/json"
+            }
+            resp = requests.post(url, json={"email": email, "password": password}, headers=headers, timeout=10)
+            if resp.status_code < 400:
+                result = resp.json() if resp.text else {}
+                result["status"] = "neon_auth"
+                return result
+            logger.warning(f"Neon Auth Sign-In returned HTTP {resp.status_code}: {resp.text}")
+            return {
+                "status": "neon_auth_error",
+                "message": f"Neon Auth sign-in error ({resp.status_code}): {resp.text}"
+            }
+        except Exception as e:
+            logger.warning(f"Neon Auth Sign-In request failed: {e}")
+            return {
+                "status": "neon_auth_error",
+                "message": f"Neon Auth connection failed: {e}"
+            }
+
+    return {
+        "status": "local_mode",
+        "message": f"Account for '{email}' authenticated in local mode. Generate a local JWT to authenticate."
     }
