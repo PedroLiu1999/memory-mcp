@@ -1,6 +1,7 @@
 import os
 import re
 import logging
+from abc import ABC, abstractmethod
 from typing import Optional, Dict, Any
 import requests
 import jwt
@@ -11,67 +12,82 @@ logger = logging.getLogger("memory-mcp.auth")
 DEFAULT_LOCAL_SECRET = os.getenv("LOCAL_JWT_SECRET", "memory-mcp-local-secret-key-12345")
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
-_jwks_client: Optional[PyJWKClient] = None
-
 def validate_email_format(email: str) -> bool:
     """Validates basic email syntax."""
     return bool(email and EMAIL_REGEX.match(email.strip()))
 
-def get_jwks_client() -> Optional[PyJWKClient]:
-    global _jwks_client
-    jwks_url = os.getenv("NEON_AUTH_JWKS_URL")
-    if jwks_url and _jwks_client is None:
-        _jwks_client = PyJWKClient(jwks_url)
-    return _jwks_client
+class BaseTokenVerifier(ABC):
+    """Abstract interface for JWT token verifiers."""
+    @abstractmethod
+    def verify(self, token: str) -> Dict[str, Any]:
+        pass
 
-def verify_jwt_token(token: str) -> Dict[str, Any]:
+class NeonJwksVerifier(BaseTokenVerifier):
+    """Token verifier adapter for Neon Auth JWKS (RS256, ES256, EdDSA)."""
+    def __init__(self, jwks_url: Optional[str] = None):
+        self.jwks_url = jwks_url or os.getenv("NEON_AUTH_JWKS_URL")
+        self._client: Optional[PyJWKClient] = PyJWKClient(self.jwks_url) if self.jwks_url else None
+
+    def verify(self, token: str) -> Dict[str, Any]:
+        if not self._client:
+            raise ValueError("NEON_AUTH_JWKS_URL is not configured")
+        signing_key = self._client.get_signing_key_from_jwt(token)
+        return jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["RS256", "ES256", "EdDSA"],
+            options={"verify_aud": False}
+        )
+
+class LocalSecretVerifier(BaseTokenVerifier):
+    """Token verifier adapter for Local Secret JWTs (HS256)."""
+    def __init__(self, secret: Optional[str] = None):
+        self.secret = secret or os.getenv("LOCAL_JWT_SECRET", DEFAULT_LOCAL_SECRET)
+
+    def verify(self, token: str) -> Dict[str, Any]:
+        return jwt.decode(
+            token,
+            self.secret,
+            algorithms=["HS256"],
+            options={"verify_aud": False}
+        )
+
+def get_token_verifier(token: str) -> BaseTokenVerifier:
     """
-    Verifies a JWT token.
-    1. If token is signed with RS256/ES256 and NEON_AUTH_JWKS_URL is set, fetches key from Neon Auth JWKS.
-    2. Otherwise (e.g. HS256 local tokens), verifies using LOCAL_JWT_SECRET.
+    Factory method that inspects token header algorithm and environment
+    to return the appropriate TokenVerifier adapter.
     """
     if not token:
         raise ValueError("No token provided")
 
-    # Clean bearer prefix if passed in header format
-    if token.lower().startswith("bearer "):
-        token = token[7:].strip()
+    cleaned_token = token[7:].strip() if token.lower().startswith("bearer ") else token.strip()
 
     try:
-        unverified_header = jwt.get_unverified_header(token)
-        alg = unverified_header.get("alg")
+        header = jwt.get_unverified_header(cleaned_token)
+        alg = header.get("alg")
     except Exception:
         alg = None
 
     jwks_url = os.getenv("NEON_AUTH_JWKS_URL")
     if jwks_url and alg in ["RS256", "ES256", "EdDSA"]:
-        try:
-            client = get_jwks_client()
-            if client:
-                signing_key = client.get_signing_key_from_jwt(token)
-                return jwt.decode(
-                    token,
-                    signing_key.key,
-                    algorithms=["RS256", "ES256", "EdDSA"],
-                    options={"verify_aud": False}
-                )
-        except Exception as e:
-            logger.warning(f"JWKS verification error: {e}")
-            raise ValueError(f"Invalid JWKS token: {e}")
+        return NeonJwksVerifier(jwks_url)
 
-    # Fallback to local secret verification for HS256 local tokens
-    local_secret = os.getenv("LOCAL_JWT_SECRET", DEFAULT_LOCAL_SECRET)
-    return jwt.decode(
-        token,
-        local_secret,
-        algorithms=["HS256"],
-        options={"verify_aud": False}
-    )
+    return LocalSecretVerifier()
+
+def verify_jwt_token(token: str) -> Dict[str, Any]:
+    """
+    Convenience function delegating to the appropriate TokenVerifier adapter.
+    """
+    if not token:
+        raise ValueError("No token provided")
+    cleaned_token = token[7:].strip() if token.lower().startswith("bearer ") else token.strip()
+    verifier = get_token_verifier(cleaned_token)
+    return verifier.verify(cleaned_token)
 
 def get_user_id_from_token(token: Optional[str]) -> Optional[str]:
     """
     Extracts the user_id/email from a token or authorization header.
-    Returns None if token is missing or invalid. Unauthenticated fallback is removed.
+    Returns None if token is missing or invalid.
     """
     if not token:
         return None

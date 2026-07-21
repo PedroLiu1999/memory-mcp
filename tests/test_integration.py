@@ -4,8 +4,24 @@ from pathlib import Path
 from memory_mcp.db import DatabaseManager, UserModel
 from memory_mcp.security import SecurityContext
 from memory_mcp.repository import TaskRepository, MemoryRepository, UserRepository
+from memory_mcp.auth import get_token_verifier, LocalSecretVerifier, NeonJwksVerifier
 from memory_mcp import server
 from scripts.generate_token import create_local_token
+
+def test_token_verifier_strategy():
+    token = create_local_token("verifier_test_user", email="verifier@example.com")
+    verifier = get_token_verifier(token)
+    assert isinstance(verifier, LocalSecretVerifier)
+
+    payload = verifier.verify(token)
+    assert payload["user_id"] == "verifier_test_user"
+    assert payload["email"] == "verifier@example.com"
+
+    # Test NeonJwksVerifier instantiation with custom URL
+    jwks_verifier = NeonJwksVerifier("https://example.neonauth.tech/neondb/auth/.well-known/jwks.json")
+    assert jwks_verifier.jwks_url == "https://example.neonauth.tech/neondb/auth/.well-known/jwks.json"
+
+    print("✔ TokenVerifier Strategy & Adapters Unit Test Passed!")
 
 def test_strict_unauthenticated_rejection():
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -151,6 +167,7 @@ def test_neon_postgres_connection():
     print("✔ Neon Postgres Strict Auth Execution Test Passed!")
 
 if __name__ == "__main__":
+    test_token_verifier_strategy()
     test_strict_unauthenticated_rejection()
     test_database_manager_and_repositories()
     test_security_context()

@@ -37,11 +37,13 @@ class SecurityContext:
 
         if target_token:
             try:
-                payload = auth.verify_jwt_token(target_token)
+                cleaned_token = target_token[7:].strip() if target_token.lower().startswith("bearer ") else target_token.strip()
+                verifier = auth.get_token_verifier(cleaned_token)
+                payload = verifier.verify(cleaned_token)
                 uid = payload.get("user_id") or payload.get("sub") or payload.get("id") or payload.get("email")
                 email = payload.get("email") or (uid if uid and "@" in str(uid) else None)
                 if uid:
-                    auth_mode = "neon_auth" if os.getenv("NEON_AUTH_JWKS_URL") else "local_jwt"
+                    auth_mode = "neon_auth" if isinstance(verifier, auth.NeonJwksVerifier) else "local_jwt"
                     return cls(user_id=str(uid), auth_mode=auth_mode, is_authenticated=True, email=email)
             except Exception as e:
                 logger.warning(f"Failed to authenticate token in SecurityContext: {e}")

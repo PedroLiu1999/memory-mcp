@@ -71,7 +71,7 @@ class MemoryModel(Base):
 class DatabaseManager:
     """
     Deep Database Manager module.
-    Encapsulates engine creation, connection pooling, schema initialization,
+    Encapsulates engine creation, Neon serverless connection pooling, schema initialization,
     and automatic session transaction management (commit/rollback/close).
     """
 
@@ -83,7 +83,14 @@ class DatabaseManager:
         if not self.is_postgres:
             engine_kwargs["connect_args"] = {"check_same_thread": False}
         else:
+            # Serverless Postgres Pool Tuning:
+            # - pool_recycle=300: Recycles idle connections every 5m (matches Neon compute suspend timeout)
+            # - pool_pre_ping=True: Verifies liveness before query execution (prevents cold-start reset errors)
+            # - pool_size=5, max_overflow=10: Optimal concurrency for serverless workers
             engine_kwargs["pool_pre_ping"] = True
+            engine_kwargs["pool_recycle"] = 300
+            engine_kwargs["pool_size"] = 5
+            engine_kwargs["max_overflow"] = 10
 
         self.engine = create_engine(self.db_url, **engine_kwargs)
         self.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
@@ -94,9 +101,9 @@ class DatabaseManager:
         if not url:
             return "sqlite:///memory_mcp.db"
         if url.startswith("postgres://"):
-            return "postgresql+psycopg://" + url[len("postgres://"):]
-        if url.startswith("postgresql://") and not url.startswith("postgresql+"):
-            return "postgresql+psycopg://" + url[len("postgresql://"):]
+            url = "postgresql+psycopg://" + url[len("postgres://"):]
+        elif url.startswith("postgresql://") and not url.startswith("postgresql+"):
+            url = "postgresql+psycopg://" + url[len("postgresql://"):]
         return url
 
     def init_db(self):
