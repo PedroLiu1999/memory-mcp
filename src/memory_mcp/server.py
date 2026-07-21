@@ -42,17 +42,18 @@ def register_account(email: str, password: str) -> str:
             user_repo = UserRepository(session)
             user_repo.create_user(email=email, user_id=email, email_verified=bool(neon_user.get("emailVerified")))
 
-        # Activate active session context
-        set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
-
         # Extract session token from Neon Auth sign-up response
         token = res.get("token") or res.get("session", {}).get("token")
 
         if res.get("status") == "local_mode":
-            return f"Success: Local account for '{email}' registered and session activated! You can now use all MCP tools as is."
+            set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
+            return f"Success: Local account for '{email}' registered and session activated! Generate a local JWT token using: uv run python scripts/generate_token.py --email {email}"
+        
         if token:
-            return f"Success: Account registered for '{email}' and session activated! You can now use all MCP tools as is. Session Token: {token}"
-        return f"Success: Account registered for '{email}'. Email verification is enabled — check your email inbox for the verification token and call verify_email(email, token)."
+            set_active_context(SecurityContext(user_id=email, auth_mode="session", is_authenticated=True, email=email))
+            return f"Success: Account registered for '{email}' and session activated! Session Token: {token}"
+        
+        return f"Success: Account registered for '{email}' via Neon Auth. Email verification is enabled — check your email inbox for the verification token and call verify_email(email, token), or call sign_in(email, password) after verifying."
     except Exception as e:
         return f"Error registering account: {e}"
 
